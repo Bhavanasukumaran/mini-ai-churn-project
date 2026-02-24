@@ -1,57 +1,57 @@
 import pandas as pd
-import numpy as np
 import pickle
 
 from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder, StandardScaler
-from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import classification_report
 
 # Load dataset
 df = pd.read_csv("Telco-Customer-Churn.csv")
 
-# Drop customerID
+# Drop ID
 df.drop("customerID", axis=1, inplace=True)
 
-# Convert TotalCharges to numeric
+# Fix TotalCharges
 df["TotalCharges"] = pd.to_numeric(df["TotalCharges"], errors="coerce")
-
-# Handle missing values
 df.dropna(inplace=True)
 
-# Encode categorical columns
-le = LabelEncoder()
-for col in df.select_dtypes(include=["object", "string"]).columns:
-    df[col] = le.fit_transform(df[col])
-
-# Split features & target
+# Separate target
 X = df.drop("Churn", axis=1)
-y = df["Churn"]
+y = df["Churn"].apply(lambda x: 1 if x == "Yes" else 0)
 
-# Scale features
-scaler = StandardScaler()
-X = scaler.fit_transform(X)
+# Identify column types
+categorical_cols = X.select_dtypes(include=["object"]).columns
+numeric_cols = X.select_dtypes(include=["int64", "float64"]).columns
 
-# Train-test split
+# Preprocessing
+preprocessor = ColumnTransformer(
+    transformers=[
+        ("num", StandardScaler(), numeric_cols),
+        ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_cols)
+    ]
+)
+
+# Pipeline
+pipeline = Pipeline(steps=[
+    ("preprocessor", preprocessor),
+    ("model", RandomForestClassifier(random_state=42))
+])
+
+# Split
 X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.2, random_state=42
 )
 
-# Model 1: Logistic Regression
-lr = LogisticRegression()
-lr.fit(X_train, y_train)
+# Train
+pipeline.fit(X_train, y_train)
 
-# Model 2: Random Forest
-rf = RandomForestClassifier()
-rf.fit(X_train, y_train)
+# Evaluate
+y_pred = pipeline.predict(X_test)
+print(classification_report(y_test, y_pred))
 
-print("Logistic Regression Report")
-print(classification_report(y_test, lr.predict(X_test)))
-
-print("Random Forest Report")
-print(classification_report(y_test, rf.predict(X_test)))
-
-# Save best model (Random Forest)
-pickle.dump(rf, open("model.pkl", "wb"))
-print("Model saved as model.pkl")
+# Save entire pipeline
+pickle.dump(pipeline, open("model.pkl", "wb"))
+print("Pipeline model saved as model.pkl")
